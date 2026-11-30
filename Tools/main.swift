@@ -1,0 +1,144 @@
+// Test harness: renders the saver off-screen to a PNG so the picture can be checked without
+// installing it. Not part of the screen saver.
+//
+//   harness scene  OUT.png [--size WxH] [--backing N] [--seed N] [--wait S] [--timescale K] [--santa] [--model]
+//   harness bundle PATH.saver OUT.png [--size WxH] [--wait S]
+
+import AppKit
+import QuartzCore
+import ScreenSaver
+import ImageIO
+import UniformTypeIdentifiers
+
+var args = Array(CommandLine.arguments.dropFirst())
+func flag(_ name: String) -> Bool {
+    if let i = args.firstIndex(of: name) { args.remove(at: i); return true }
+    return false
+}
+func option(_ name: String) -> String? {
+    guard let i = args.firstIndex(of: name), i + 1 < args.count else { return nil }
+    let v = args[i + 1]
+    args.removeSubrange(i...(i + 1))
+    return v
+}
+
+var size = CGSize(width: 1728, height: 1117)
+if let s = option("--size") {
+    let p = s.split(separator: "x").compactMap { Double($0) }
+    if p.count == 2 { size = CGSize(width: p[0], height: p[1]) }
+}
+let backing = CGFloat(Double(option("--backing") ?? "1") ?? 1)
+let seed = UInt64(option("--seed") ?? "7") ?? 7
+let wait = Double(option("--wait") ?? "0.6") ?? 0.6
+let timeScale = Float(option("--timescale") ?? "1") ?? 1
+let santa = flag("--santa")
+let modelOnly = flag("--model")
+let show = flag("--show")          // put the window on screen (bottom-left) instead of off-screen
+
+guard args.count >= 2 else {
+    FileHandle.standardError.write("usage: harness scene OUT.png [...] | harness bundle PATH.saver OUT.png [...]\n".data(using: .utf8)!)
+    exit(2)
+}
+let mode = args[0]
+
+// harness crop IN.png OUT.png X Y W H   (pixels, origin top-left) — for inspecting detail
+if mode == "crop", args.count >= 7 {
+    let n = args[3...6].compactMap { Int($0) }
+    guard n.count == 4,
+          let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: args[1]) as CFURL, nil),
+          let full = CGImageSourceCreateImageAtIndex(src, 0, nil),
+          let part = full.cropping(to: CGRect(x: n[0], y: n[1], width: n[2], height: n[3])),
+          let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: args[2]) as CFURL, UTType.png.identifier as CFString, 1, nil) else { exit(1) }
+    CGImageDestinationAddImage(dest, part, nil)
+    exit(CGImageDestinationFinalize(dest) ? 0 : 1)
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+
+let corner = NSScreen.main?.visibleFrame.origin ?? .zero
+let window = NSWindow(contentRect: NSRect(x: show ? corner.x + 40 : -30000, y: show ? corner.y + 40 : -30000,
+                                          width: size.width, height: size.height),
+                      styleMask: .borderless, backing: .buffered, defer: false)
+window.isReleasedWhenClosed = false
+
+var rootLayer: CALayer
+var scene: SkylineScene?
+var saverView: ScreenSaverView?
+let outPath: String
+
+if mode == "bundle" {
+    guard args.count >= 3 else { exit(2) }
+    outPath = args[2]
+    guard let bundle = Bundle(path: args[1]) else { print("FAIL: cannot open bundle at \(args[1])"); exit(1) }
+    guard let cls = bundle.principalClass as? ScreenSaverView.Type else {
+        print("FAIL: principal class missing or not a ScreenSaverView (\(String(describing: bundle.principalClass)))")
+        exit(1)
+    }
+    print("bundle id: \(bundle.bundleIdentifier ?? "?")  principal class: \(NSStringFromClass(cls))")
+    guard let v = cls.init(frame: NSRect(origin: .zero, size: size), isPreview: false) else { print("FAIL: init returned nil"); exit(1) }
+    window.contentView = v
+    v.startAnimation()
+    saverView = v
+    guard let l = v.layer else { print("FAIL: view has no layer"); exit(1) }
+    rootLayer = l
+} else {
+    outPath = args[1]
+    let host = NSView(frame: NSRect(origin: .zero, size: size))
+    host.layer = CALayer()
+    host.wantsLayer = true
+    window.contentView = host
+    let t0 = CFAbsoluteTimeGetCurrent()
+    let s = SkylineScene(size: size, backingScale: backing, options: SceneOptions(seed: seed, timeScale: timeScale, santaSoon: santa))
+    print(String(format: "scene built in %.2fs  (%.0f units wide, %d strips)", CFAbsoluteTimeGetCurrent() - t0, Double(s.wu), s.strips.count))
+    s.root.anchorPoint = .zero
+    s.root.position = .zero
+    host.layer!.addSublayer(s.root)
+    scene = s
+    rootLayer = s.root
+}
+
+window.orderFrontRegardless()
+let end = Date().addingTimeInterval(wait)
+var ticks = 0
+var worst = 0.0
+let cpu0 = clock()
+while Date() < end {
+    let a = CFAbsoluteTimeGetCurrent()
+    scene?.tick()
+    worst = max(worst, CFAbsoluteTimeGetCurrent() - a)
+    ticks += 1
+    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+}
+CATransaction.flush()
+print(String(format: "process CPU while running: %.2fs over %.1fs of wall time", Double(clock() - cpu0) / Double(CLOCKS_PER_SEC), wait))
+let renderStart = CFAbsoluteTimeGetCurrent()
+defer { _ = renderStart }
+
+if let s = scene {
+    let t = s.now
+    let report = s.strips.map { strip -> String in
+        let px = strip.layer.presentation()?.position.x ?? .nan
+        return String(format: "%.0f/%.0f(%d)", Double(-px), Double(strip.offset(at: t)), strip.itemCount)
+    }
+    print("strips shown/expected offset (items): " + report.joined(separator: "  "))
+    print(String(format: "ticks: %d, slowest %.1f ms", ticks, worst * 1000))
+}
+
+let pres = modelOnly ? nil : rootLayer.presentation()
+print("rendering \(pres == nil ? "model" : "presentation") tree")
+let pw = Int(size.width * backing), ph = Int(size.height * backing)
+guard let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0,
+                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                          bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { exit(1) }
+ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+ctx.fill(CGRect(x: 0, y: 0, width: pw, height: ph))
+ctx.scaleBy(x: backing, y: backing)
+(pres ?? rootLayer).render(in: ctx)
+print(String(format: "software render of the frame took %.1fs (harness only; the real saver is composited on the GPU)", CFAbsoluteTimeGetCurrent() - renderStart))
+guard let img = ctx.makeImage(),
+      let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: outPath) as CFURL, UTType.png.identifier as CFString, 1, nil) else { exit(1) }
+CGImageDestinationAddImage(dest, img, nil)
+print(CGImageDestinationFinalize(dest) ? "wrote \(outPath) (\(pw)x\(ph))" : "FAIL: could not write \(outPath)")
+saverView?.stopAnimation()
+exit(0)

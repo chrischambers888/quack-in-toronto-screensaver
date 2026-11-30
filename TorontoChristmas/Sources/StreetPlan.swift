@@ -1,0 +1,200 @@
+import AppKit
+import QuartzCore
+
+/// Decides what comes next along the street: a block of shops, then one of the set pieces
+/// (the arena, a park, the Christmas market, the square), then shops again, round and round.
+final class StreetPlan {
+    typealias Maker = (inout RNG, CGFloat) -> StripItem
+
+    static let order = ["shops", "arena", "shops", "park", "shops", "market", "shops", "square"]
+
+    private var queue: [Maker] = []
+    private let scale: CGFloat
+    private let wu: CGFloat
+    private var step = 0
+    private var deck: [ShopArt.Shop]
+    private var card = 0
+    private var wares: [String]
+    private var ware = 0
+    private var opening = true
+
+    init(scale: CGFloat, viewWidth: CGFloat, first: String?, seed: UInt64) {
+        self.scale = scale
+        wu = viewWidth
+        var r = RNG(seed)
+        deck = ShopArt.shops
+        wares = MarketArt.wares
+        for i in stride(from: deck.count - 1, to: 0, by: -1) { deck.swapAt(i, r.int(0, i)) }
+        for i in stride(from: wares.count - 1, to: 0, by: -1) { wares.swapAt(i, r.int(0, i)) }
+        if let first, let i = StreetPlan.order.firstIndex(of: first) {
+            step = i                                    // testing: open on the scene asked for, a little way in
+            opening = false
+            queue.append(StreetPlan.gap(150))
+        }
+    }
+
+    func next(_ r: inout RNG, x: CGFloat) -> StripItem {
+        while queue.isEmpty { refill(&r) }
+        return queue.removeFirst()(&r, x)
+    }
+
+    // MARK: Helpers
+
+    private static func gap(_ w: CGFloat) -> Maker {
+        { _, x in StripItem(layers: [], maxX: x, next: x + w) }
+    }
+
+    private static func item(_ layers: Placed, x: CGFloat, width: CGFloat) -> StripItem {
+        var maxX = x + width
+        for l in layers { maxX = max(maxX, l.layer.frame.maxX) }
+        return StripItem(layers: layers, maxX: maxX, next: x + width)
+    }
+
+    /// Street props are made for the kerbside strip, whose planes are numbered differently.
+    private static func remap(_ p: Placed) -> Placed {
+        p.map { (plane: $0.plane >= 2 ? 2 : 1, layer: $0.layer) }
+    }
+
+    private func refill(_ r: inout RNG) {
+        let kind = StreetPlan.order[step % StreetPlan.order.count]
+        step += 1
+        switch kind {
+        case "arena": arena()
+        case "park": park(&r)
+        case "market": market(&r)
+        case "square": square(&r)
+        default: shops(&r)
+        }
+    }
+
+    // MARK: Segments
+
+    private func shops(_ r: inout RNG) {
+        var count = r.int(5, 8)
+        if opening {
+            // The first block is cut to length so the arena is coming into view as the saver starts.
+            count = max(4, Int((wu * 0.62 + 70) / 122))
+            opening = false
+        }
+        let s = scale
+        var tall = false                                    // at most one taller block per run of shops
+        for i in 0..<count {
+            if !tall && i > 0 && i < count - 1 && r.chance(0.10) {
+                tall = true
+                queue.append { r, x in                      // an apartment block among the shops
+                    let b = BuildingArt.make(&r, .near, scale: s)
+                    b.layer.position = P(x - b.padX, 0)
+                    return StripItem(layers: [(1, b.layer)], maxX: x + b.width + b.padX, next: x + b.width)
+                }
+                continue
+            }
+            let shop = deck[card % deck.count]
+            card += 1
+            queue.append { r, x in
+                let out = ShopArt.building(&r, shop: shop, scale: s)
+                out.layer.position = P(x - out.padX, -ShopArt.apron)
+                return StripItem(layers: [(1, out.layer)], maxX: x + out.width + out.padX, next: x + out.width)
+            }
+        }
+        queue.append { r, x in                              // a side street, with a tree on the corner
+            let w = r.range(46, 70)
+            let tree = StreetArt.fir(at: P(x + w / 2, 6), height: r.range(84, 126), decorated: true, grand: false, scale: s, rng: &r)
+            return StreetPlan.item(StreetPlan.remap(tree), x: x, width: w)
+        }
+    }
+
+    private func arena() {
+        let s = scale
+        queue.append(StreetPlan.gap(22))
+        queue.append { r, x in
+            let out = ArenaArt.scotiabankArena(scale: s, rng: &r)
+            out.layer.position = P(x - out.padX, -ShopArt.apron)
+            return StripItem(layers: [(1, out.layer)], maxX: x + out.width + out.padX, next: x + out.width)
+        }
+        queue.append(StreetPlan.gap(22))
+    }
+
+    private func park(_ r: inout RNG) {
+        let s = scale
+        let script: [String] = r.chance(0.5) ? ["trees", "gazebo", "grand", "trees"] : ["trees", "grand", "gazebo", "snowmen", "trees"]
+        let cellW: CGFloat = 150
+        let total = CGFloat(script.count) * cellW
+        let seed = r.next()
+        for (i, kind) in script.enumerated() {
+            let px = CGFloat(i) * cellW
+            queue.append { r, x in
+                var layers: Placed = ParkArt.mound(at: x, px: px, width: cellW, total: total, scale: s, seed: seed)
+                func ground(_ dx: CGFloat) -> CGPoint { P(x + dx, ParkArt.groundY(px + dx, total: total, seed: seed)) }
+                func fir(_ dx: CGFloat, _ lo: CGFloat, _ hi: CGFloat, grand: Bool = false) {
+                    layers += StreetPlan.remap(StreetArt.fir(at: ground(dx), height: r.range(lo, hi), decorated: grand || r.chance(0.45),
+                                                             grand: grand, scale: s, rng: &r))
+                }
+                switch kind {
+                case "gazebo":
+                    fir(12, 60, 92)
+                    fir(140, 60, 92)
+                    layers += ParkArt.gazebo(at: ground(75), scale: s, rng: &r)
+                case "grand":
+                    fir(75, 188, 226, grand: true)
+                    layers += StreetPlan.remap(StreetArt.snowman(at: ground(20), scale: s, rng: &r))
+                    layers += StreetPlan.remap(StreetArt.bench(at: ground(130), scale: s))
+                case "snowmen":
+                    layers += StreetPlan.remap(StreetArt.bareTree(at: ground(40), scale: s, rng: &r))
+                    layers += StreetPlan.remap(StreetArt.snowman(at: ground(94), scale: s, rng: &r))
+                    layers += StreetPlan.remap(StreetArt.snowman(at: ground(126), scale: s, rng: &r))
+                default:
+                    layers += StreetPlan.remap(StreetArt.bareTree(at: ground(r.range(34, 50)), scale: s, rng: &r))
+                    fir(r.range(88, 100), 90, 150)
+                    fir(r.range(122, 136), 60, 110)
+                    if r.chance(0.6) { layers += StreetPlan.remap(StreetArt.bench(at: ground(66), scale: s)) }
+                }
+                if kind != "gazebo" { layers += ParkArt.fence(at: x, width: cellW, scale: s) }
+                return StreetPlan.item(layers, x: x, width: cellW)
+            }
+        }
+    }
+
+    private func market(_ r: inout RNG) {
+        let s = scale
+        var cells: [(String, CGFloat)] = [("arch", 198), ("stall", 104), ("stall", 104), ("tree", 176)]
+        for _ in 0..<r.int(2, 3) { cells.append(("stall", 104)) }
+        cells.append(("end", 30))
+        for (kind, w) in cells {
+            let name = wares[ware % wares.count]
+            if kind == "stall" { ware += 1 }
+            queue.append { r, x in
+                var layers: Placed = []
+                switch kind {
+                case "arch": layers += MarketArt.arch(at: x + 11, scale: s, rng: &r)
+                case "stall": layers += MarketArt.stall(at: x + 9, name: name, scale: s, rng: &r)
+                case "tree":
+                    layers += StreetPlan.remap(StreetArt.fir(at: P(x + w / 2, 5), height: r.range(206, 236), decorated: true, grand: true, scale: s, rng: &r))
+                default: break
+                }
+                // lamps run overhead from this cell's pole to the next one
+                if kind != "arch" { layers += MarketArt.festoon(at: x, span: kind == "end" ? 0 : w, scale: s, rng: &r) }
+                return StreetPlan.item(layers, x: x, width: w)
+            }
+        }
+        queue.append(StreetPlan.gap(18))
+    }
+
+    private func square(_ r: inout RNG) {
+        let s = scale
+        let rinkW: CGFloat = 470
+        queue.append(StreetPlan.gap(14))
+        queue.append { r, x in
+            var layers = SquareArt.rink(at: x, width: rinkW, scale: s, rng: &r)
+            let sign = SquareArt.torontoSign(at: 0, scale: s, rng: &r)
+            for l in sign.layers { l.layer.position.x += x + (rinkW - sign.width) / 2 }
+            layers += sign.layers
+            return StreetPlan.item(layers, x: x, width: rinkW)
+        }
+        queue.append { r, x in
+            var layers = StreetPlan.remap(StreetArt.fir(at: P(x + 84, 5), height: r.range(206, 236), decorated: true, grand: true, scale: s, rng: &r))
+            layers += StreetPlan.remap(StreetArt.snowman(at: P(x + 152, 4), scale: s, rng: &r))
+            return StreetPlan.item(layers, x: x, width: 176)
+        }
+        queue.append(StreetPlan.gap(14))
+    }
+}

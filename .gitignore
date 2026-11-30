@@ -1,0 +1,10 @@
+# build output
+build/
+
+# macOS
+.DS_Store
+
+# prebuilt copies and personal reference photos stay off GitHub
+*.zip
+quack/
+*.HEIC
