@@ -1,72 +1,39 @@
-# Quack in Toronto — a macOS screen saver
+# Quack in Toronto
 
 ![Quack in Toronto](QuackInToronto/preview.png)
 
-A winter night in Toronto: snow falling, the CN Tower, Rogers Centre and Scotiabank Arena on the skyline, a row of lit-up shopfronts, a passing streetcar, and Quack wandering down the street. Everything on screen is drawn in Swift with Core Graphics and Core Animation.
+A Mac screen saver: a snowy night in Toronto, with Quack wandering down the street. Works on macOS 12 or later, on any Mac.
 
 ## Install
 
-You need macOS 12 or later and Apple's free command line developer tools.
+1. **[Download Quack-in-Toronto.zip](https://github.com/chrischambers888/quack-in-toronto-screensaver/raw/main/Quack-in-Toronto.zip)**, then open your Downloads folder and double-click the zip to unzip it. You'll get **Quack in Toronto.saver**.
 
-1. If you don't have the developer tools yet, open Terminal and run:
+2. **Before you open it**, tell your Mac to trust it. This saver isn't signed by a registered Apple developer, so macOS won't open it until you do this.
 
-   ```sh
-   xcode-select --install
-   ```
-
-2. Download, build and install:
+   Open **Terminal** (press ⌘ Space, type `Terminal`, press Return), paste this line, and press Return:
 
    ```sh
-   git clone https://github.com/chrischambers888/quack-in-toronto-screensaver.git
-   cd quack-in-toronto-screensaver/QuackInToronto
-   ./build.sh install
+   xattr -cr ~/Downloads/Quack\ in\ Toronto.saver
    ```
 
-   This builds `Quack in Toronto.saver` (universal: Apple silicon and Intel) and copies it into `~/Library/Screen Savers`. Because you build it on your own Mac, macOS won't show an "unidentified developer" warning.
+   If nothing is printed, it worked.
 
-3. Open **System Settings → Screen Saver** and choose **Quack in Toronto**. Savers you install yourself are listed near the bottom.
+3. Double-click **Quack in Toronto.saver**. If macOS asks, click **Install**.
 
-### Updating
+4. Open **System Settings → Screen Saver** and choose **Quack in Toronto**.
 
-```sh
-cd quack-in-toronto-screensaver
-git pull
-cd QuackInToronto && ./build.sh install
-```
+### If macOS says it can't open it
 
-If System Settings still shows the old version, macOS has kept it loaded. Log out and back in, or run `killall legacyScreenSaver`.
-
-### Uninstalling
+Step 2 was probably skipped. Do step 2, then step 3 again. If the saver had already installed, also paste this into Terminal, press Return, and choose it again in System Settings:
 
 ```sh
-rm -rf ~/Library/Screen\ Savers/Quack\ in\ Toronto.saver
+xattr -cr ~/Library/Screen\ Savers/Quack\ in\ Toronto.saver
 ```
 
-## The other savers in this repo
+## Uninstall
 
-Each one builds and installs the same way: `cd` into its folder and run `./build.sh install`. They install side by side, so you can try them without replacing Quack in Toronto.
+In Finder, choose **Go → Go to Folder**, paste `~/Library/Screen Savers`, and drag **Quack in Toronto.saver** to the Trash.
 
-| Folder | Shows up as | What it is |
-| --- | --- | --- |
-| `QuackInToronto/` | Quack in Toronto | The main saver. |
-| `TorontoChristmas/` | Toronto Christmas | An earlier Christmas version of the same street, with Santa's sleigh and no Quack. |
-| `QuackInTorontoLean/` | Quack in Toronto Lean | A test copy of Quack in Toronto that keeps its images in memory once instead of twice. It compiles in `QuackInToronto/Sources`, so keep both folders. |
-| `TorontoMetal/` | Toronto Metal Spike | A Metal proof of concept that draws the Quack in Toronto art with the GPU. |
-| repo root | Snowy Skyline | The original: a snowy, generic city skyline. Run `./build.sh install` from the top folder. |
+## Build it yourself
 
-<p>
-  <img src="TorontoChristmas/preview.png" alt="Toronto Christmas" width="49%">
-  <img src="preview.png" alt="Snowy Skyline" width="49%">
-</p>
-
-## Checking the picture without installing
-
-Every build also makes `build/harness`, a small command-line tool that renders the scene off-screen to a PNG:
-
-```sh
-cd QuackInToronto
-./build.sh
-./build/harness scene out.png --size 2560x1080
-```
-
-The full list of options is at the top of `Tools/main.swift`.
+With Apple's command line tools installed (`xcode-select --install`), run `./build.sh install` inside `QuackInToronto/`. The other folders are experimental versions that build the same way.

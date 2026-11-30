@@ -4,7 +4,8 @@ build/
 # macOS
 .DS_Store
 
-# prebuilt copies and personal reference photos stay off GitHub
+# old prebuilt copies and personal reference photos stay off GitHub
 *.zip
+!/Quack-in-Toronto.zip
 quack/
 *.HEIC
