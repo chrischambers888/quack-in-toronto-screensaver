@@ -344,7 +344,7 @@ final class TorontoScene {
         strip.frontier = start
         var i = 0
         skyline = strip
-        strip.generate = { [unowned self] r, x, absX in
+        strip.generate = { r, x, absX in
             let cur = plan[i]
             let nextX = i + 1 < plan.count ? plan[i + 1].x : period + plan[0].x
             let advance = max(1, nextX - cur.x)

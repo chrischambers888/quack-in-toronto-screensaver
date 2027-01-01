@@ -1,7 +1,8 @@
 #!/bin/bash
-# Builds "Quack in Toronto.saver" (universal: Apple silicon + Intel) and the off-screen test harness.
-#   ./build.sh            build everything into ./build
-#   ./build.sh install    build, then copy the saver into ~/Library/Screen Savers
+# Builds "Quack in Toronto.saver" into ./build.
+#   ./build.sh install    build it for this Mac, and put it in ~/Library/Screen Savers
+#   ./build.sh            build it for every Mac (Apple silicon and Intel), and the off-screen test harness too
+#                         (needs Xcode: the newer command line tools on their own cannot build for Intel)
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -16,8 +17,13 @@ SWIFT_LIBS="$(dirname "$(xcrun --find swiftc)")/../lib/swift/macosx"
 rm -rf "$OUT"
 mkdir -p "$OUT/obj" "$SAVER/Contents/MacOS" "$SAVER/Contents/Resources"
 
+ARCHS=(arm64 x86_64)
+if [ "${1:-}" = "install" ]; then       # just what this Mac is, even if the terminal is running under Rosetta
+  if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ]; then ARCHS=(arm64); else ARCHS=(x86_64); fi
+fi
+
 SLICES=()
-for ARCH in arm64 x86_64; do
+for ARCH in "${ARCHS[@]}"; do
   TARGET="$ARCH-apple-macos$MIN_OS"
   xcrun swiftc -O -wmo -swift-version 5 -parse-as-library -module-name "$MODULE" \
     -target "$TARGET" -sdk "$SDK" -emit-object -o "$OUT/obj/$ARCH.o" Sources/*.swift
@@ -32,7 +38,9 @@ if [ -f Resources/thumbnail.png ]; then cp Resources/thumbnail*.png "$SAVER/Cont
 codesign --force --sign - "$SAVER"
 
 # Test harness (native architecture only).
-xcrun swiftc -O -wmo -swift-version 5 -module-name harness -sdk "$SDK" -o "$OUT/harness" Sources/*.swift Tools/main.swift
+if [ "${1:-}" != "install" ]; then
+  xcrun swiftc -O -wmo -swift-version 5 -module-name harness -sdk "$SDK" -o "$OUT/harness" Sources/*.swift Tools/main.swift
+fi
 
 echo "Built $SAVER"
 lipo -archs "$SAVER/Contents/MacOS/$MODULE"
