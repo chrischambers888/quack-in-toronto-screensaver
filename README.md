@@ -37,3 +37,23 @@ In Finder, choose **Go → Go to Folder**, paste `~/Library/Screen Savers`, and 
 ## Build it yourself
 
 With Apple's command line tools installed (`xcode-select --install`), run `./build.sh install` inside `QuackInToronto/`. The other folders are experimental versions that build the same way.
+
+## Quack in Toronto Seasons
+
+![The same street in spring, summer, fall and at Christmas](QuackSeasons/preview.png)
+
+The same city and the same duck, but all year round. It follows the calendar, the time of day and the real weather in Toronto, and it has a word of the day. The holidays take over from whichever season they fall in.
+
+| | |
+|---|---|
+| **Winter** | January 1 to March 31 |
+| **Spring** | April 1 to July 1 |
+| **Summer** | July 2 to September 1 |
+| **Fall** | September 2 to December 31 |
+| **Christmas** | November 12 to January 1, with snow |
+| **Halloween** | October 15 to 31 |
+| **Easter** | the two weeks before Easter Sunday, to Easter Monday |
+
+To install it, run `./build.sh install` inside `QuackSeasons/`, then choose **Quack in Toronto Seasons** in **System Settings → Wallpaper → Screen Saver…** (on older versions of macOS, **System Settings → Screen Saver**). Its **Options** button lets you pick a season, holiday, time of day or weather instead of following the real ones.
+
+The weather comes from [Open-Meteo](https://open-meteo.com), and is always for downtown Toronto: the saver never looks up where you are. Without a connection it shows weather that is typical for the season.
