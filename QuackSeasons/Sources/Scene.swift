@@ -110,7 +110,7 @@ struct SceneOptions {
     var acts: [String] = []         // testing: things for Quack to do first, in order
     var walkerSoon = false          // testing: send the first passer-by along at once
     var fadeIn: CFTimeInterval = 2.2
-    var caption = true              // the word of the day and the weather, now and then, on the left
+    var caption = true              // the word of the day and the weather, on the left
 }
 
 /// The whole picture, as a layer tree in a 1000-unit-tall design space scaled to the view.
@@ -219,8 +219,8 @@ final class TorontoScene {
         addAir(.mid)
         addStreet(now: t)
         world.addSublayer(quackFront)
-        if options.caption {
-            let c = Caption(wu: wu, scale: scale, now: t)
+        if options.caption, Caption.wanted {
+            let c = Caption(wu: wu, scale: scale)
             caption = c
             world.addSublayer(c.layer)
         }
@@ -474,7 +474,6 @@ final class TorontoScene {
             let dur = Env.dressing.passerby(self, at: t)
             nextWalker = t + dur + CFTimeInterval(rng.range(Env.dressing.passerbyEvery))
         }
-        if let caption, caption.wantsShowing(at: t) { caption.show(at: t) }
         if t >= nextTram {
             nextTram = t + launchStreetcar(t) + CFTimeInterval(rng.range(50, 110))
         }
@@ -558,7 +557,7 @@ final class TorontoScene {
     }
 
     /// New weather that is not different enough to draw the scene again for.
-    func refreshCaption() { caption?.refresh(at: now) }
+    func refreshCaption() { caption?.refresh() }
 
     /// A streetcar rumbles along the tracks in front of the shops. Returns how long it is in view.
     private func launchStreetcar(_ t: CFTimeInterval) -> CFTimeInterval {

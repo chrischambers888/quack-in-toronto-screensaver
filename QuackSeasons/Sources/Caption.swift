@@ -2,56 +2,59 @@ import AppKit
 import QuartzCore
 import CoreText
 
-/// The date, the weather and the word of the day, halfway up the left-hand side.
+/// The date, the weather and the word of the day, halfway up the left-hand side, for as long as the saver runs.
 ///
 /// That is clear of the clock that macOS puts over the top of a screen saver, and of Quack and the shops down below.
-/// It is in front of the city, so it brings a soft shade with it to be read against. It comes and goes, so that it does
-/// not hide the view for long. It is drawn once into a bitmap, and only its opacity moves.
+/// It is in front of the city, so it brings a soft shade with it to be read against. It is drawn once into a bitmap,
+/// and again only when it has something new to say.
 final class Caption {
     let layer = plainLayer()
 
     private static let width: CGFloat = 620, height: CGFloat = 400
     private static let middle: CGFloat = 505                            // how high up the screen, which is 1000 tall
-    private static let shown: CFTimeInterval = 48, hidden: CFTimeInterval = 24, fade: CFTimeInterval = 2.5
 
     private let wu: CGFloat, scale: CGFloat
-    private var next: CFTimeInterval
-    private var visibleUntil: CFTimeInterval = 0
     private let margin: CGFloat
     private let fit: CGFloat                    // smaller than life on a screen too narrow for it
     private let shade = plainLayer(), card = plainLayer()
+    private var said = ""
 
-    init(wu: CGFloat, scale: CGFloat, now t: CFTimeInterval) {
+    /// Whether the user wants any of it.
+    static var wanted: Bool { Settings.prefs.showWord || Settings.prefs.showWeather }
+
+    init(wu: CGFloat, scale: CGFloat) {
         self.wu = wu
         self.scale = scale
-        next = t + 3
         margin = max(28, wu * 0.035)
         fit = min(1, (wu - margin * 2) / Caption.width)
-        layer.opacity = 0
         layer.addSublayer(shade)
         layer.addSublayer(card)
+        refresh()
+        // Words that never leave could burn into some screens, so they wander by a few units, far too slowly to see.
+        // They all go by the same clock, so that when one scene fades into another they are in the same place in both.
+        wander("position.x", 12, over: 170)
+        wander("position.y", 10, over: 230)
     }
 
-    func wantsShowing(at t: CFTimeInterval) -> Bool { (Settings.prefs.showWord || Settings.prefs.showWeather) && t >= next }
+    private func wander(_ path: String, _ far: CGFloat, over time: CFTimeInterval) {
+        let a = CABasicAnimation(keyPath: path)
+        a.fromValue = NSNumber(value: Double(-far / 2))
+        a.toValue = NSNumber(value: Double(far / 2))
+        a.isAdditive = true
+        a.duration = time
+        a.autoreverses = true
+        a.repeatCount = .infinity
+        a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        a.beginTime = 1
+        card.add(a, forKey: path)
+    }
 
-    /// Fades in, and out again after a while.
-    func show(at t: CFTimeInterval) {
+    /// Draws the words again if the weather has moved on. (A new day, and so a new word, brings a whole new scene.)
+    func refresh() {
+        let say = Caption.heading()
+        guard say != said else { return }
+        said = say
         put()
-        let a = CAKeyframeAnimation(keyPath: "opacity")
-        a.values = [0, 1, 1, 0]
-        a.keyTimes = [0, NSNumber(value: Caption.fade / Caption.shown), NSNumber(value: 1 - Caption.fade / Caption.shown), 1]
-        a.duration = Caption.shown
-        a.beginTime = t
-        a.fillMode = .both
-        a.isRemovedOnCompletion = false
-        layer.add(a, forKey: "show")
-        visibleUntil = t + Caption.shown
-        next = visibleUntil + Caption.hidden
-    }
-
-    /// Redraws the words if they are up, because the weather or the date has moved on.
-    func refresh(at t: CFTimeInterval) {
-        if t < visibleUntil { put() }
     }
 
     private func put() {
